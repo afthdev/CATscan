@@ -19,6 +19,7 @@ import {
   isValidJpegOrPngDataUrl,
   sanitizeUserText,
 } from '../utils/imageSecurity';
+import { getMatchConfidenceInfo } from '../utils/matchConfidence';
 import type http from 'node:http';
 import { EventEmitter } from 'node:events';
 import { handleBffRequest, verifyImageMagicBytes } from '../../server/index.mjs';
@@ -91,6 +92,12 @@ describe('World Cat Breed & Coat Catalog', () => {
     expect(findBreedProfile('Oyen')?.id).toBe('orange-tabby');
     expect(findBreedProfile('Mi-Ke Cat')?.id).toBe('japanese-bobtail');
     expect(findBreedProfile('Seal Point Siamese')?.id).toBe('siamese');
+  });
+
+  it('maps match percentages to clear high, medium, and low explanation tiers', () => {
+    expect(getMatchConfidenceInfo(91).tier).toBe('high');
+    expect(getMatchConfidenceInfo(60).tier).toBe('medium');
+    expect(getMatchConfidenceInfo(32).tier).toBe('low');
   });
 });
 

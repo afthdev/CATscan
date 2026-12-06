@@ -24,6 +24,7 @@ import {
   type NormalizedCatImages,
 } from '../utils/imageSecurity';
 import { PawPrintIcon, PeekingCatArt } from './CatIllustrations';
+import { MatchConfidenceExplainer } from './MatchConfidenceExplainer';
 
 interface CameraScannerViewProps {
   libraries: CatLibraryFolder[];
@@ -461,14 +462,11 @@ export const CameraScannerView: React.FC<CameraScannerViewProps> = ({
             <>
               {/* BREED IDENTIFICATION CARD */}
               <article className="result-card breed-reveal-card">
-                <div className="breed-top-row">
-                  <span className={`tone-pill tone-${analysisResult.primaryMatch.tone}`}>
-                    {analysisResult.primaryMatch.category}
-                  </span>
-                  <span className="confidence-pill">
-                    {analysisResult.primaryMatch.confidence}% Match
-                  </span>
-                </div>
+                <MatchConfidenceExplainer
+                  categoryLabel={analysisResult.primaryMatch.category}
+                  categoryTone={analysisResult.primaryMatch.tone}
+                  confidence={analysisResult.primaryMatch.confidence}
+                />
 
                 <h2 className="breed-title">{analysisResult.primaryMatch.name}</h2>
 

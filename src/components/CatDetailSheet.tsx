@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Download, Heart, MapPin, Pencil, Check, Trash2, X } from 'lucide-react';
 import type { CapturedCat, CatLibraryFolder } from '../types/cat';
 import { downloadCatPolaroidCard } from '../utils/shareCardGenerator';
+import { MatchConfidenceExplainer } from './MatchConfidenceExplainer';
 
 interface CatDetailSheetProps {
   cat: CapturedCat;
@@ -88,10 +89,11 @@ export const CatDetailSheet: React.FC<CatDetailSheetProps> = ({
 
         {!editing ? (
           <div className="detail-body">
-            <div className="breed-top-row">
-              <span className={`tone-pill tone-${pm.tone}`}>{pm.name}</span>
-              <span className="confidence-pill">{pm.confidence}% Match</span>
-            </div>
+            <MatchConfidenceExplainer
+              categoryLabel={pm.name}
+              categoryTone={pm.tone}
+              confidence={pm.confidence}
+            />
 
             <div className="detail-title-row">
               <h2 className="detail-cat-name">{cat.nickname}</h2>
