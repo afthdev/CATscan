@@ -7,8 +7,6 @@ import {
   createLibrary,
   deleteCapturedCat,
   deleteLibrary,
-  exportLibraryBackup,
-  importLibraryBackup,
   listCapturedCats,
   listLibraries,
   saveCapturedCat,
@@ -107,33 +105,6 @@ export const App: React.FC = () => {
     [showToast],
   );
 
-  const handleExportBackup = useCallback(async () => {
-    const payload = await exportLibraryBackup();
-    const blob = new Blob([JSON.stringify(payload, null, 2)], {
-      type: "application/json",
-    });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `catscan-library-${new Date().toISOString().slice(0, 10)}.json`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-    showToast("Downloaded cat library backup!");
-  }, [showToast]);
-
-  const handleImportBackup = useCallback(
-    async (rawJson: string) => {
-      const stats = await importLibraryBackup(rawJson);
-      await refreshAll();
-      showToast(
-        `Restored ${stats.catsCount} cats across ${stats.librariesCount} libraries!`,
-      );
-    },
-    [refreshAll, showToast],
-  );
-
   return (
     <div className="app-shell">
       {/* MINIMALIST TOP HEADER */}
@@ -145,17 +116,6 @@ export const App: React.FC = () => {
             <span className="brand-tagline">Cat Identifier</span>
           </div>
         </div>
-
-        <button
-          type="button"
-          className="header-library-badge"
-          onClick={() =>
-            setActiveTab(activeTab === "scan" ? "library" : "scan")
-          }
-          aria-label="Switch between Scanner and Cat Library"
-        >
-          {activeTab === "scan" ? `${cats.length} Saved` : "Scan Cat"}
-        </button>
       </header>
 
       {/* MAIN MOBILE VIEWPORT */}
@@ -176,9 +136,6 @@ export const App: React.FC = () => {
             onDeleteLibrary={handleDeleteLibrary}
             onUpdateCat={handleUpdateCat}
             onDeleteCat={handleDeleteCat}
-            onExportBackup={handleExportBackup}
-            onImportBackup={handleImportBackup}
-            onGoToScanner={() => setActiveTab("scan")}
             onNotify={showToast}
           />
         )}

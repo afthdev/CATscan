@@ -1,8 +1,6 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
-  Camera,
   Coffee,
-  Download,
   FolderPlus,
   Globe,
   Heart,
@@ -11,7 +9,6 @@ import {
   Search,
   Sparkles,
   Trash2,
-  Upload,
   X,
 } from 'lucide-react';
 import type { BadgeTone, CapturedCat, CatLibraryFolder } from '../types/cat';
@@ -32,9 +29,6 @@ interface CatLibraryViewProps {
     patch: Partial<Pick<CapturedCat, 'nickname' | 'libraryId' | 'locationLabel' | 'notes' | 'isFavorite'>>,
   ) => Promise<void>;
   onDeleteCat: (catId: string) => Promise<void>;
-  onExportBackup: () => Promise<void>;
-  onImportBackup: (jsonText: string) => Promise<void>;
-  onGoToScanner: () => void;
   onNotify: (message: string) => void;
 }
 
@@ -80,9 +74,6 @@ export const CatLibraryView: React.FC<CatLibraryViewProps> = ({
   onDeleteLibrary,
   onUpdateCat,
   onDeleteCat,
-  onExportBackup,
-  onImportBackup,
-  onGoToScanner,
   onNotify,
 }) => {
   const [activeFilter, setActiveFilter] = useState<string>('all'); // 'all' | 'favorites' | libraryId
@@ -95,7 +86,6 @@ export const CatLibraryView: React.FC<CatLibraryViewProps> = ({
   const [newLibTone, setNewLibTone] = useState<BadgeTone>('peach');
 
   const [confirmDeleteLibId, setConfirmDeleteLibId] = useState<string | null>(null);
-  const importInputRef = useRef<HTMLInputElement | null>(null);
 
   const uniqueBreedsCount = useMemo(() => {
     const ids = new Set(cats.map((c) => c.analysis.primaryMatch.breedId));
@@ -146,30 +136,9 @@ export const CatLibraryView: React.FC<CatLibraryViewProps> = ({
     }
   };
 
-  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-
-    try {
-      const text = await file.text();
-      await onImportBackup(text);
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Could not import backup file.');
-    }
-  };
-
   return (
     <section className="library-screen" aria-label="My Cat Library">
-      <input
-        ref={importInputRef}
-        type="file"
-        accept="application/json,.json"
-        className="sr-only-input"
-        onChange={handleImportFile}
-      />
-
-      {/* TOP SUMMARY & BACKUP ACTIONS */}
+      {/* TOP SUMMARY */}
       <div className="library-hero-card">
         <div className="stats-trio">
           <div className="stat-box">
@@ -186,21 +155,6 @@ export const CatLibraryView: React.FC<CatLibraryViewProps> = ({
             <span className="stat-num">{libraries.length}</span>
             <span className="stat-label">Libraries</span>
           </div>
-        </div>
-
-        <div className="backup-row">
-          <button type="button" className="subtle-action-btn" onClick={onExportBackup}>
-            <Download size={14} />
-            <span>Backup</span>
-          </button>
-          <button
-            type="button"
-            className="subtle-action-btn"
-            onClick={() => importInputRef.current?.click()}
-          >
-            <Upload size={14} />
-            <span>Restore</span>
-          </button>
         </div>
       </div>
 
@@ -264,10 +218,6 @@ export const CatLibraryView: React.FC<CatLibraryViewProps> = ({
       {/* OPTIONAL FOLDER MANAGEMENT BAR */}
       {activeLibraryFolder && (
         <div className="active-folder-bar">
-          <span className={`tone-pill tone-${activeLibraryFolder.tone}`}>
-            {renderFolderIcon(activeLibraryFolder.icon)} {activeLibraryFolder.name}
-          </span>
-
           {confirmDeleteLibId !== activeLibraryFolder.id ? (
             <button
               type="button"
@@ -328,10 +278,6 @@ export const CatLibraryView: React.FC<CatLibraryViewProps> = ({
               ? 'Snap a cat on your street, at a café, or at home to start your collection.'
               : 'Try clearing your search or scanning a new furry friend!'}
           </p>
-          <button type="button" className="primary-pill-btn" onClick={onGoToScanner}>
-            <Camera size={18} />
-            <span>Scan a Cat</span>
-          </button>
         </div>
       ) : (
         <div className="cat-grid">
