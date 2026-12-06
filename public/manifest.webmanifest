@@ -1,0 +1,24 @@
+{
+  "name": "CATscan — Cat Identifier",
+  "short_name": "CATscan",
+  "description": "Capture cats around the world, identify their breed & coat type with AI, and build your personal cat library.",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#FFFBF7",
+  "theme_color": "#FFFBF7",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
