@@ -1,19 +1,32 @@
 import { CAT_BREEDS, findBreedProfile } from '../data/catBreeds';
 import type { BreedPrediction, CatAnalysisResult, CatCategory } from '../types/cat';
 import { sanitizeUserText } from '../utils/imageSecurity';
-import type { WorkerAnalyzeResponse } from '../workers/vision.worker';
+import type { WorkerAnalyzeResponse, WorkerProbeResponse } from '../workers/vision.worker';
 
 export type AnalysisProgressCallback = (stage: string, percent: number) => void;
 
+export interface LiveCameraDetection {
+  isCat: boolean;
+  catConfidence: number;
+  breedName: string | null;
+  matchConfidence: number;
+}
+
 interface PendingJob {
-  resolve: (value: WorkerAnalyzeResponse) => void;
+  resolve: (value: WorkerAnalyzeResponse | WorkerProbeResponse) => void;
   reject: (reason: Error) => void;
 }
 
 let visionWorker: Worker | null = null;
 let bffCapabilityCache: boolean | null = null;
+let onDeviceVisionReady = false;
+let probeInFlight = false;
 const pendingJobs = new Map<string, PendingJob>();
 const progressListeners = new Set<AnalysisProgressCallback>();
+
+export function isOnDeviceVisionReady(): boolean {
+  return onDeviceVisionReady;
+}
 
 function getOrCreateWorker(): Worker {
   if (!visionWorker) {
@@ -28,6 +41,7 @@ function getOrCreateWorker(): Worker {
         stage?: string;
         percent?: number;
         result?: WorkerAnalyzeResponse;
+        probeResult?: WorkerProbeResponse;
         error?: string;
       };
 
@@ -46,6 +60,7 @@ function getOrCreateWorker(): Worker {
       if (data.type === 'error') {
         pending.reject(new Error(data.error || 'Vision worker failed.'));
       } else if (data.type === 'warmup-complete') {
+        onDeviceVisionReady = true;
         pending.resolve({
           isCat: true,
           catConfidence: 100,
@@ -53,7 +68,10 @@ function getOrCreateWorker(): Worker {
           coatPattern: '',
           eyeColor: '',
         });
+      } else if (data.type === 'probe-result' && data.probeResult) {
+        pending.resolve(data.probeResult);
       } else if (data.result) {
+        onDeviceVisionReady = true;
         pending.resolve(data.result);
       }
     };
@@ -258,6 +276,35 @@ async function analyzeViaGeminiBff(imageDataUrl: string): Promise<CatAnalysisRes
   }
 }
 
+export async function probeCameraFrame(imageDataUrl: string): Promise<LiveCameraDetection | null> {
+  if (!onDeviceVisionReady || probeInFlight) return null;
+  probeInFlight = true;
+  const worker = getOrCreateWorker();
+  const id = `probe-${crypto.randomUUID()}`;
+
+  try {
+    const res = (await new Promise<WorkerProbeResponse>((resolve, reject) => {
+      pendingJobs.set(id, {
+        resolve: (value) => resolve(value as WorkerProbeResponse),
+        reject,
+      });
+      worker.postMessage({ id, type: 'probe', imageDataUrl });
+    }));
+
+    const breed = res.topBreedId ? CAT_BREEDS.find((b) => b.id === res.topBreedId) : null;
+    return {
+      isCat: res.isCat,
+      catConfidence: res.catConfidence,
+      breedName: breed?.name ?? null,
+      matchConfidence: res.topConfidence,
+    };
+  } catch {
+    return null;
+  } finally {
+    probeInFlight = false;
+  }
+}
+
 async function analyzeViaOnDeviceClip(
   imageDataUrl: string,
   onProgress?: AnalysisProgressCallback,
@@ -267,10 +314,13 @@ async function analyzeViaOnDeviceClip(
   const id = `scan-${crypto.randomUUID()}`;
 
   try {
-    const workerRes = await new Promise<WorkerAnalyzeResponse>((resolve, reject) => {
-      pendingJobs.set(id, { resolve, reject });
+    const workerRes = (await new Promise<WorkerAnalyzeResponse>((resolve, reject) => {
+      pendingJobs.set(id, {
+        resolve: (value) => resolve(value as WorkerAnalyzeResponse),
+        reject,
+      });
       worker.postMessage({ id, type: 'analyze', imageDataUrl });
-    });
+    }));
 
     if (!workerRes.isCat || workerRes.rankedBreeds.length === 0) {
       return {

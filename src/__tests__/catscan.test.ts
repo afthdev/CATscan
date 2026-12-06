@@ -15,10 +15,12 @@ import {
 } from '../services/catLibraryDb';
 import type { CapturedCat } from '../types/cat';
 import {
+  computeObjectFitCoverRect,
   detectImageMagicMime,
   isValidJpegOrPngDataUrl,
   sanitizeUserText,
 } from '../utils/imageSecurity';
+import { scoreAndCalibrateBreeds, type CoatLengthId, type CoatPatternId } from '../utils/breedScoring';
 import { getMatchConfidenceInfo } from '../utils/matchConfidence';
 import type http from 'node:http';
 import { EventEmitter } from 'node:events';
@@ -98,6 +100,105 @@ describe('World Cat Breed & Coat Catalog', () => {
     expect(getMatchConfidenceInfo(91).tier).toBe('high');
     expect(getMatchConfidenceInfo(60).tier).toBe('medium');
     expect(getMatchConfidenceInfo(32).tier).toBe('low');
+  });
+
+  it('calibrates clear CLIP breed matches above 75% and preserves probability sum', () => {
+    const baseSims = CAT_BREEDS.map(() => 0.235);
+    const siameseIdx = CAT_BREEDS.findIndex((b) => b.id === 'siamese');
+    const birmanIdx = CAT_BREEDS.findIndex((b) => b.id === 'birman');
+    baseSims[siameseIdx] = 0.298;
+    baseSims[birmanIdx] = 0.281;
+
+    const uniformLengths: Record<CoatLengthId, number> = {
+      Short: 0.82,
+      Long: 0.12,
+      Hairless: 0.03,
+      Curly: 0.03,
+    };
+    const colorpointPatterns: Record<CoatPatternId, number> = {
+      solid: 0.05,
+      tabby: 0.04,
+      colorpoint: 0.78,
+      bicolor: 0.05,
+      calico: 0.03,
+      spotted: 0.03,
+      tortie: 0.02,
+    };
+
+    const ranked = scoreAndCalibrateBreeds({
+      breeds: CAT_BREEDS,
+      breedSimilarities: baseSims,
+      catProb: 0.94,
+      coatLengthProbs: uniformLengths,
+      coatPatternProbs: colorpointPatterns,
+    });
+
+    expect(ranked[0].breedId).toBe('siamese');
+    expect(ranked[0].confidence).toBeGreaterThanOrEqual(75);
+    const totalProb = ranked.reduce((acc, r) => acc + r.rawProbability, 0);
+    expect(totalProb).toBeCloseTo(1, 5);
+  });
+
+  it('scores ambiguous cousin ties in the Likely/Mix band and weak shots under 45%', () => {
+    const tieSims = CAT_BREEDS.map(() => 0.245);
+    const ragdollIdx = CAT_BREEDS.findIndex((b) => b.id === 'ragdoll');
+    const birmanIdx = CAT_BREEDS.findIndex((b) => b.id === 'birman');
+    tieSims[ragdollIdx] = 0.285;
+    tieSims[birmanIdx] = 0.282;
+
+    const longCoatLengths: Record<CoatLengthId, number> = {
+      Short: 0.08,
+      Long: 0.84,
+      Hairless: 0.04,
+      Curly: 0.04,
+    };
+    const colorpointPatterns: Record<CoatPatternId, number> = {
+      solid: 0.05,
+      tabby: 0.04,
+      colorpoint: 0.76,
+      bicolor: 0.08,
+      calico: 0.03,
+      spotted: 0.02,
+      tortie: 0.02,
+    };
+
+    const tieRanked = scoreAndCalibrateBreeds({
+      breeds: CAT_BREEDS,
+      breedSimilarities: tieSims,
+      catProb: 0.88,
+      coatLengthProbs: longCoatLengths,
+      coatPatternProbs: colorpointPatterns,
+    });
+    expect(tieRanked[0].confidence).toBeGreaterThanOrEqual(45);
+    expect(tieRanked[0].confidence).toBeLessThan(75);
+
+    const weakSims = CAT_BREEDS.map((_, idx) => (idx === 0 ? 0.251 : 0.244));
+    const weakRanked = scoreAndCalibrateBreeds({
+      breeds: CAT_BREEDS,
+      breedSimilarities: weakSims,
+      catProb: 0.45,
+      coatLengthProbs: { Short: 0.26, Long: 0.26, Hairless: 0.24, Curly: 0.24 },
+      coatPatternProbs: {
+        solid: 0.16,
+        tabby: 0.15,
+        colorpoint: 0.14,
+        bicolor: 0.14,
+        calico: 0.14,
+        spotted: 0.14,
+        tortie: 0.13,
+      },
+    });
+    expect(weakRanked[0].confidence).toBeLessThan(45);
+  });
+
+  it('computes object-fit cover crop rectangles accurately for camera viewfinder capture', () => {
+    // 16:9 wide stream (1280x720) inside a 3:4 portrait viewfinder (360x480)
+    const wideInPortrait = computeObjectFitCoverRect(1280, 720, 360, 480);
+    expect(wideInPortrait).toEqual({ sx: 370, sy: 0, sw: 540, sh: 720 });
+
+    // Tall stream (720x1280) inside a 4:3 viewfinder (400x300)
+    const tallInLandscape = computeObjectFitCoverRect(720, 1280, 400, 300);
+    expect(tallInLandscape).toEqual({ sx: 0, sy: 370, sw: 720, sh: 540 });
   });
 });
 

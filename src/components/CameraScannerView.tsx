@@ -11,7 +11,13 @@ import {
   X,
 } from 'lucide-react';
 import { CUTE_CAT_NAMES } from '../data/catBreeds';
-import { analyzeCatPhoto, warmupOnDeviceVision } from '../services/catAnalyzer';
+import {
+  analyzeCatPhoto,
+  isOnDeviceVisionReady,
+  probeCameraFrame,
+  warmupOnDeviceVision,
+  type LiveCameraDetection,
+} from '../services/catAnalyzer';
 import type {
   BadgeTone,
   CapturedCat,
@@ -21,6 +27,7 @@ import type {
 import {
   normalizeImageFromFile,
   renderNormalizedPair,
+  renderViewfinderProbeJpeg,
   type NormalizedCatImages,
 } from '../utils/imageSecurity';
 import { PawPrintIcon, PeekingCatArt } from './CatIllustrations';
@@ -55,6 +62,8 @@ export const CameraScannerView: React.FC<CameraScannerViewProps> = ({
   const [cameraStarting, setCameraStarting] = useState(false);
   const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
   const [cameraHint, setCameraHint] = useState<string | null>(null);
+  const [liveDetection, setLiveDetection] = useState<LiveCameraDetection | null>(null);
+  const [lowLightWarning, setLowLightWarning] = useState(false);
 
   const [capturedImages, setCapturedImages] = useState<NormalizedCatImages | null>(null);
   const [analyzing, setAnalyzing] = useState(false);
@@ -87,6 +96,8 @@ export const CameraScannerView: React.FC<CameraScannerViewProps> = ({
       videoRef.current.srcObject = null;
     }
     setCameraActive(false);
+    setLiveDetection(null);
+    setLowLightWarning(false);
   }, []);
 
   const startCamera = useCallback(
@@ -106,7 +117,7 @@ export const CameraScannerView: React.FC<CameraScannerViewProps> = ({
           video: {
             facingMode: { ideal: mode },
             width: { ideal: 1280 },
-            height: { ideal: 1280 },
+            height: { ideal: 1600 },
           },
         });
         streamRef.current = mediaStream;
@@ -139,6 +150,42 @@ export const CameraScannerView: React.FC<CameraScannerViewProps> = ({
       stopCamera();
     };
   }, [stopCamera]);
+
+  // Live viewfinder cat detection & lighting check while camera is open
+  useEffect(() => {
+    if (!cameraActive || capturedImages || analyzing) return;
+
+    let cancelled = false;
+    let timerId: number | null = null;
+
+    const runLiveCheck = async () => {
+      if (cancelled) return;
+      const video = videoRef.current;
+      if (video && video.readyState >= 2 && video.videoWidth > 0) {
+        const sample = renderViewfinderProbeJpeg(video, 288);
+        if (sample) {
+          const isLowLight = sample.meanLuminance < 42;
+          if (!cancelled) setLowLightWarning(isLowLight);
+
+          if (isOnDeviceVisionReady()) {
+            const probe = await probeCameraFrame(sample.dataUrl);
+            if (!cancelled && probe) {
+              setLiveDetection(probe);
+            }
+          }
+        }
+      }
+      if (!cancelled) {
+        timerId = window.setTimeout(runLiveCheck, 750);
+      }
+    };
+
+    timerId = window.setTimeout(runLiveCheck, 450);
+    return () => {
+      cancelled = true;
+      if (timerId !== null) window.clearTimeout(timerId);
+    };
+  }, [cameraActive, capturedImages, analyzing]);
 
   const runCatAnalysis = useCallback(
     async (images: NormalizedCatImages) => {
@@ -180,7 +227,10 @@ export const CameraScannerView: React.FC<CameraScannerViewProps> = ({
   const handleCaptureFrame = async () => {
     if (!videoRef.current) return;
     try {
-      const normalized = renderNormalizedPair(videoRef.current);
+      const normalized = renderNormalizedPair(videoRef.current, {
+        viewportWidth: videoRef.current.clientWidth || undefined,
+        viewportHeight: videoRef.current.clientHeight || undefined,
+      });
       stopCamera();
       await runCatAnalysis(normalized);
     } catch (err) {
@@ -294,7 +344,24 @@ export const CameraScannerView: React.FC<CameraScannerViewProps> = ({
             <div className="live-viewfinder-wrap">
               <div className="viewfinder-topbar">
                 <span className="viewfinder-pill">
-                  <span className="live-dot" /> Center the kitty in frame
+                  <span
+                    className={`live-dot ${
+                      lowLightWarning
+                        ? 'dot-warn'
+                        : liveDetection?.isCat
+                          ? 'dot-locked'
+                          : ''
+                    }`}
+                  />
+                  <span className="viewfinder-pill-text">
+                    {lowLightWarning
+                      ? 'Low light — move to brighter spot'
+                      : liveDetection?.isCat && liveDetection.breedName
+                        ? `Kitty spotted · ${liveDetection.breedName} (${liveDetection.matchConfidence}%)`
+                        : liveDetection?.isCat
+                          ? 'Kitty in frame — tap paw to scan'
+                          : 'Center the kitty in frame'}
+                  </span>
                 </span>
                 <button
                   type="button"
@@ -317,7 +384,9 @@ export const CameraScannerView: React.FC<CameraScannerViewProps> = ({
 
               {/* Subtle minimalist cat-ear corner guides */}
               <div className="reticle-overlay" aria-hidden="true">
-                <div className="reticle-box" />
+                <div
+                  className={`reticle-box ${liveDetection?.isCat ? 'reticle-locked' : ''}`}
+                />
               </div>
 
               <div className="shutter-dock">

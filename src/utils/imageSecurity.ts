@@ -85,8 +85,49 @@ export async function normalizeImageFromFile(file: File): Promise<NormalizedCatI
   }
 }
 
+export interface CropRect {
+  sx: number;
+  sy: number;
+  sw: number;
+  sh: number;
+}
+
+/**
+ * Computes the source crop rectangle that matches CSS `object-fit: cover`
+ * inside a container of dimensions `viewW x viewH`.
+ */
+export function computeObjectFitCoverRect(
+  srcW: number,
+  srcH: number,
+  viewW: number,
+  viewH: number,
+): CropRect {
+  if (srcW <= 0 || srcH <= 0 || viewW <= 0 || viewH <= 0) {
+    return { sx: 0, sy: 0, sw: Math.max(1, srcW), sh: Math.max(1, srcH) };
+  }
+
+  const srcAspect = srcW / srcH;
+  const viewAspect = viewW / viewH;
+
+  if (srcAspect > viewAspect) {
+    const sw = Math.max(1, Math.round(srcH * viewAspect));
+    const sx = Math.max(0, Math.round((srcW - sw) / 2));
+    return { sx, sy: 0, sw, sh: srcH };
+  }
+
+  const sh = Math.max(1, Math.round(srcW / viewAspect));
+  const sy = Math.max(0, Math.round((srcH - sh) / 2));
+  return { sx: 0, sy, sw: srcW, sh };
+}
+
+export interface RenderNormalizedOptions {
+  viewportWidth?: number;
+  viewportHeight?: number;
+}
+
 export function renderNormalizedPair(
   source: HTMLImageElement | HTMLVideoElement | HTMLCanvasElement,
+  options?: RenderNormalizedOptions,
 ): NormalizedCatImages {
   const rawWidth =
     source instanceof HTMLVideoElement
@@ -105,21 +146,75 @@ export function renderNormalizedPair(
     throw new Error('Camera frame is not ready yet. Give it a second and try again!');
   }
 
-  const photoDataUrl = drawScaledJpeg(source, rawWidth, rawHeight, 960, 0.86);
-  const thumbnailDataUrl = drawSquareThumbnailJpeg(source, rawWidth, rawHeight, 360, 0.8);
+  const crop =
+    options?.viewportWidth && options?.viewportHeight
+      ? computeObjectFitCoverRect(rawWidth, rawHeight, options.viewportWidth, options.viewportHeight)
+      : { sx: 0, sy: 0, sw: rawWidth, sh: rawHeight };
+
+  const photoDataUrl = drawScaledJpeg(source, crop, 960, 0.86);
+  const thumbnailDataUrl = drawSquareThumbnailJpeg(source, crop, 360, 0.8);
   return { photoDataUrl, thumbnailDataUrl };
+}
+
+export interface ViewfinderProbeSample {
+  dataUrl: string;
+  meanLuminance: number;
+}
+
+/**
+ * Captures a lightweight square sample centered on the live camera reticle
+ * and estimates frame brightness for instant low-light feedback.
+ */
+export function renderViewfinderProbeJpeg(
+  video: HTMLVideoElement,
+  size = 288,
+): ViewfinderProbeSample | null {
+  const rawWidth = video.videoWidth;
+  const rawHeight = video.videoHeight;
+  if (!rawWidth || !rawHeight) return null;
+
+  const cover = computeObjectFitCoverRect(
+    rawWidth,
+    rawHeight,
+    video.clientWidth || rawWidth,
+    video.clientHeight || rawHeight,
+  );
+  const reticleEdge = Math.max(1, Math.round(Math.min(cover.sw, cover.sh) * 0.82));
+  const sx = cover.sx + Math.round((cover.sw - reticleEdge) / 2);
+  const sy = cover.sy + Math.round((cover.sh - reticleEdge) / 2);
+
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  ctx.drawImage(video, sx, sy, reticleEdge, reticleEdge, 0, 0, size, size);
+
+  // Sample luminance across a coarse stride for negligible CPU overhead
+  const pixels = ctx.getImageData(0, 0, size, size).data;
+  let lumSum = 0;
+  let count = 0;
+  for (let i = 0; i < pixels.length; i += 64) {
+    lumSum += 0.299 * pixels[i] + 0.587 * pixels[i + 1] + 0.114 * pixels[i + 2];
+    count += 1;
+  }
+
+  return {
+    dataUrl: canvas.toDataURL('image/jpeg', 0.72),
+    meanLuminance: count > 0 ? lumSum / count : 128,
+  };
 }
 
 function drawScaledJpeg(
   source: CanvasImageSource,
-  srcW: number,
-  srcH: number,
+  crop: CropRect,
   maxEdge: number,
   quality: number,
 ): string {
-  const scale = Math.min(1, maxEdge / Math.max(srcW, srcH));
-  const targetW = Math.max(1, Math.round(srcW * scale));
-  const targetH = Math.max(1, Math.round(srcH * scale));
+  const scale = Math.min(1, maxEdge / Math.max(crop.sw, crop.sh));
+  const targetW = Math.max(1, Math.round(crop.sw * scale));
+  const targetH = Math.max(1, Math.round(crop.sh * scale));
 
   const canvas = document.createElement('canvas');
   canvas.width = targetW;
@@ -128,20 +223,19 @@ function drawScaledJpeg(
   if (!ctx) {
     throw new Error('Unable to initialize canvas graphics context.');
   }
-  ctx.drawImage(source, 0, 0, targetW, targetH);
+  ctx.drawImage(source, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, targetW, targetH);
   return canvas.toDataURL('image/jpeg', quality);
 }
 
 function drawSquareThumbnailJpeg(
   source: CanvasImageSource,
-  srcW: number,
-  srcH: number,
+  crop: CropRect,
   size: number,
   quality: number,
 ): string {
-  const cropEdge = Math.min(srcW, srcH);
-  const sx = Math.round((srcW - cropEdge) / 2);
-  const sy = Math.round((srcH - cropEdge) / 2);
+  const cropEdge = Math.min(crop.sw, crop.sh);
+  const sx = crop.sx + Math.round((crop.sw - cropEdge) / 2);
+  const sy = crop.sy + Math.round((crop.sh - cropEdge) / 2);
 
   const canvas = document.createElement('canvas');
   canvas.width = size;
