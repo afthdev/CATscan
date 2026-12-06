@@ -101,7 +101,8 @@ function setSecurityHeaders(req, res) {
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
 
   const origin = req.headers.origin;
-  if (origin && ALLOWED_ORIGINS.has(origin)) {
+  const sameHostHttps = req.headers.host ? `https://${req.headers.host}` : null;
+  if (origin && (ALLOWED_ORIGINS.has(origin) || (sameHostHttps && origin === sameHostHttps))) {
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Vary', 'Origin');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
@@ -116,6 +117,17 @@ function sendJson(req, res, statusCode, payload) {
 }
 
 function readJsonBody(req) {
+  if (req.body && typeof req.body === 'object') {
+    return Promise.resolve(req.body);
+  }
+  if (typeof req.body === 'string') {
+    try {
+      return Promise.resolve(req.body ? JSON.parse(req.body) : {});
+    } catch {
+      return Promise.reject(Object.assign(new Error('Malformed JSON payload'), { statusCode: 400 }));
+    }
+  }
+
   return new Promise((resolve, reject) => {
     const chunks = [];
     let totalBytes = 0;

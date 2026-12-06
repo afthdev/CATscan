@@ -8,7 +8,7 @@ const CSP_HEADER = [
   "img-src 'self' data: blob:",
   "media-src 'self' blob:",
   "worker-src 'self' blob:",
-  "connect-src 'self' https://huggingface.co https://*.hf.co https://*.huggingface.co",
+  "connect-src 'self' data: blob: https://huggingface.co https://*.hf.co https://*.xethub.hf.co https://*.huggingface.co",
   "font-src 'self' data:",
   "object-src 'none'",
   "base-uri 'self'",

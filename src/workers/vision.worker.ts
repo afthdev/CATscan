@@ -206,11 +206,26 @@ export interface WorkerAnalyzeResponse {
   eyeColor: string;
 }
 
+function dataUrlToBlob(dataUrl: string): Blob {
+  const commaIdx = dataUrl.indexOf(',');
+  if (commaIdx === -1) {
+    throw new Error('Invalid image data URL.');
+  }
+  const meta = dataUrl.slice(0, commaIdx);
+  const mimeMatch = /^data:(image\/[a-zA-Z0-9.+-]+);base64$/.exec(meta);
+  const mime = mimeMatch ? mimeMatch[1] : 'image/jpeg';
+  const binaryStr = atob(dataUrl.slice(commaIdx + 1));
+  const bytes = new Uint8Array(binaryStr.length);
+  for (let i = 0; i < binaryStr.length; i++) {
+    bytes[i] = binaryStr.charCodeAt(i);
+  }
+  return new Blob([bytes], { type: mime });
+}
+
 async function analyzeDataUrl(imageDataUrl: string): Promise<WorkerAnalyzeResponse> {
   const { processor, visionModel, embeddings } = await ensureReady();
 
-  const res = await fetch(imageDataUrl);
-  const blob = await res.blob();
+  const blob = dataUrlToBlob(imageDataUrl);
   const rawImage = await RawImage.fromBlob(blob);
 
   const imageInputs = await processor(rawImage);

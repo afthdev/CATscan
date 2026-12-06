@@ -26,8 +26,12 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
-  // Never cache dynamic BFF API calls
-  if (url.origin !== self.location.origin || url.pathname.startsWith('/api/')) {
+  // Never cache dynamic BFF API calls or large WASM runtime binaries
+  if (
+    url.origin !== self.location.origin ||
+    url.pathname.startsWith('/api/') ||
+    url.pathname.startsWith('/ort/')
+  ) {
     return;
   }
 
